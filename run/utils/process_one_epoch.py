@@ -81,11 +81,11 @@ def adapt_coordinate_frame(samples, cfg_task, cfg_data=None, stage='val'):
     angles = augmentation.get('radar_rotation', {})
     matrices = torch.eye(3).repeat(batch_size, 1, 1)
     if angles.get(f'enabled_{stage}', False):
-        from data2datasets.dataset_for_all_task import HPE_Dataset
+        from data2datasets.segmented_dataset import SegmentedHPE_Dataset
         for index in range(batch_size):
             values = [torch.empty(()).uniform_(*angles[key]).item()
                       for key in ('roll_range_deg', 'pitch_range_deg', 'yaw_range_deg')]
-            matrices[index] = torch.from_numpy(HPE_Dataset._rotation_matrix_from_euler_deg(*values))
+            matrices[index] = torch.from_numpy(SegmentedHPE_Dataset._rotation_matrix_from_euler_deg(*values))
     delta = torch.zeros(batch_size, 1, 1, 3)
     if height.get(f'enabled_{stage}', False):
         delta[..., 2].uniform_(*height['delta_height_range_m'])
