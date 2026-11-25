@@ -1,0 +1,9 @@
+# Linux x86_64, Python 3.10. Install the cu128 PyTorch wheel first (see README).
+# pointnet2_ops is compiled separately for the target GPU when using the PC route.
+torch==2.11.0+cu128
+numpy==2.2.6
+scipy==1.15.3
+PyYAML==6.0.3
+einops==0.8.2
+onnx==1.23.2
+onnxruntime==1.23.2
