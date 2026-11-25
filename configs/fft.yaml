@@ -1,0 +1,116 @@
+experiment:
+  description: DPK DXYZ+KXYZ from scratch, segmented split, stride8, 100 epochs
+  output_path: outputs
+data:
+  root_path: /mnt/huawei
+  packed_data_root: /mnt/ssd/Huawei/
+  pointcloud_source: files
+  include_kxyz: true
+  base_source: radar_high_bin
+  ratio: 0.7
+  T: 1
+  window_stride: 8
+  acc_frame: 0
+  split_method: person
+  person_max_points: 200
+  max_people: 4
+  num_workers: 8
+  preload_cache: false
+  enable_action: false
+  augmentation:
+    radar_rotation:
+      enabled_train: false
+      enabled_val: false
+      roll_range_deg:
+      - -5.0
+      - 5.0
+      pitch_range_deg:
+      - -2.0
+      - 2.0
+      yaw_range_deg:
+      - -2.0
+      - 2.0
+    radar_height:
+      enabled_train: false
+      enabled_val: false
+      delta_height_range_m:
+      - -0.1
+      - 0.1
+    point_dropout:
+      enabled_train: false
+      enabled_val: false
+      probability: 0.05
+  sensor_config:
+    lidar: false
+    radar_low_bin: false
+    radar_high_bin: true
+    radar_low_pc: false
+    radar_high_pc: false
+    gt: true
+    realsense: false
+  xyz_limits:
+  - - 0.0
+    - 6.0
+  - - -3.0
+    - 3.0
+  - - -2.0
+    - 2.0
+  map_size:
+  - 256
+  - 256
+  cube_size:
+  - 64
+  - 64
+  - 32
+  remove_static: true
+  angle_bins:
+  - 128
+  - 32
+  include_prone: true
+  bin_backend: legacy
+  dpk_input:
+    max_velocity: 1.5
+    cache_dir: cache/dpk
+    channels: 64 D bins (outside +/-1.5m/s zero) + 6 K lags
+    power: log1p of DPK normalized peak power, no GT mask
+model:
+  name: ResNet3D
+  init_checkpoint: null
+  options:
+    roi_shift_m: 0.1
+    roi_mirror_probability: 0.5
+    roi_power_gain: true
+radar:
+  angle_method: bartlett
+task:
+  coordinate: high
+  stage: train
+  input: radar_high_bin
+  output: gt_for_high
+  device: 0
+  seed: 42
+  batch_size: 64
+  precision: BF16
+  center_on_pointcloud: false
+  center_xy_in_low: false
+  train:
+    epoch: 100
+    init_lr: 0.001
+    warmup_epoch: 5
+    resume:
+      enabled: false
+      checkpoint_path: null
+    metrics:
+      Positive_MPJPE: 1
+      Bone_Length: 0.2
+    best_metric: loss
+    shuffle: true
+    steps_per_epoch: null
+  val:
+    checkpoint_path: null
+    shuffle: false
+    score_thresh: 0.1
+    iou_thresh: 0.7
+    metrics:
+      Positive_MPJPE: 1
+  pose_format: coco
