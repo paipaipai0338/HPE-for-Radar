@@ -229,6 +229,30 @@ for title, values in [("输入", session.get_inputs()), ("输出", session.get_o
 PY
 ```
 
+### 6.1 固件点云的三框离线后处理
+
+导出点云 ONNX 后，可用 [postprocess_pc.py](postprocess_pc.py) 将一个采集组的模型输出转换为连续轨迹上的 MoCap21 骨架。每个窗口用同一模型预测三种裁框。30 cm 标准框的 Keeper 决定有效输出帧和髋中心，随后融合重叠窗口的预测，利用同一轨迹的前后帧平滑姿态并修正骨架几何。这个接口用于录制完成后的离线回放。
+
+1. **逐帧裁框。** 上游先同步高位雷达点云、人物框和轨迹 ID。对场景筛选后的当帧点云，在每侧外扩 30 cm 的人物框内统计总点数、动点数（原始点的 tag 接近 1），保留总点数至少 10 的人。将当前帧与同段前 3 帧的场内点云按时间拼接，对本帧所有有效人物一次调用 `frame_points, frame_counts = crop_inputs(accumulated, boxes)`。传入的 `boxes[K,6]` 是**尚未外扩**的高位雷达框，顺序为 XYZ 最小值、XYZ 最大值，单位米。函数按 22、30、38 cm 的顺序裁框，每框采样 200 点。
+2. **按人物帧拼接。** 将各帧返回值沿第一维拼成 `points[N,3,200,5]`、`counts[N,3]`。为每行填入整数观测 `obs[N,5]`，依次为从 0 起的雷达帧号、轨迹 ID、帧内人物槽位、当帧标准框总点数、当帧标准框动点数。这里的后两列取自第 1 步累积前的计数；`counts` 记录的是各框累积后、采样前的点数。
+3. **按组运行。** `time_ns[F]` 包含所有雷达帧的递增整数纳秒时间戳，`reset[F]` 在同步缺失或上游历史重置时置真，`rotation[3,3]` 为高位雷达到重力坐标系的旋转矩阵。相邻帧间隔超出 90–260 ms 时自动断窗。每段连续 19 帧后产生第一个 16 帧模型窗口，再按步长 1 滑动。
+
+在交付根目录加载第 6 节导出的点云模型，将上面准备好的数组传入：
+
+```python
+import onnxruntime as ort
+from postprocess_pc import crop_inputs, postprocess_pc
+
+session = ort.InferenceSession("outputs/pc/pose.onnx", providers=["CPUExecutionProvider"])
+
+def predict(points, mask):
+    return session.run(["pose"], {"points": points, "mask": mask})[0]
+
+keys, poses = postprocess_pc(points, counts, obs, time_ns, reset, rotation, predict)
+```
+
+已有预测缓存时，最后一个参数可直接传入按**轨迹 ID、窗口末帧**递增排列的预测序列。每个窗口保留三框的完整 16 帧输出，形状为 `[3,16,1,17,3]`，坐标为高位雷达系下的 COCO17 绝对坐标（米）。返回的 `keys[M,3]` 逐行标识雷达帧号、轨迹 ID 和人物槽位，`poses[M,21,3]` 为对应的高位雷达系 MoCap21 骨架（米）。7.1 自测报告的固件点云成绩采用单框 Keeper 口径。
+
 ## 7. 按文件查找实现
 
 表中路径均相对于交付根目录。排查时可沿同一条链查找：训练入口读取配置，Dataset 生成单人窗口，预处理组装 batch，模型生成姿态，损失函数将姿态和 GT 对比，训练入口写入权重。
@@ -237,6 +261,7 @@ PY
 | --- | --- |
 | `train.py` | 解析命令行，构建训练和验证集，创建模型与 AdamW 优化器，执行训练、验证、续训和保存检查点。 |
 | `export_onnx.py` | 从检查点还原网络。为点云采样提供可导出的算子，或为 FFT 构建单人框输入，并在保存前校验 ONNX。 |
+| `postprocess_pc.py` | 固件点云三框裁剪、Keeper、双向平滑与骨架修正。接入示例见第 6.1 节。 |
 | `requirements.txt` | 第 2 节所用的 Python 直接依赖及版本。GPU 驱动和点云编译扩展按同节安装。 |
 | `configs/pc.yaml`、`configs/fft.yaml` | 分别定义两条路线的数据位置、时间窗口、输入、增强、训练轮数、精度和损失。 |
 | `data2datasets/data description.json` | 列出 train/val 的人员编号、日期和组。迁移同一数据集通常只改 YAML 中的数据根目录。 |
